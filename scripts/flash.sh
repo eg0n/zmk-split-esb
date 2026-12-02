@@ -54,6 +54,14 @@ nrf5_bootloader_up() {
     ioreg -p IOUSB -l -w0 | grep -q '"USB Product Name" = "Open DFU Bootloader"'
 }
 
+# The bootloader's own serial port. A XIAO half charging on USB has one too, so match the
+# bootloader's serial number rather than taking the first port.
+nrf5_bootloader_port() {
+    local serial
+    serial=$(ioreg -p IOUSB -l -w0 | sed -n '/"USB Product Name" = "Open DFU Bootloader"/,/"USB Serial Number"/s/.*"USB Serial Number" = "\(.*\)"/\1/p' | head -1)
+    [[ -n "$serial" ]] && ls /dev/tty.usbmodem"$serial"* 2>/dev/null | head -1
+}
+
 for image in "${images[@]}"; do
     [[ -f "$image" ]] || { echo "missing $image" >&2; exit 1; }
 
@@ -62,7 +70,8 @@ for image in "${images[@]}"; do
         echo "Start the bootloader on $name: press RESET, or hold it while plugging in..."
         until nrf5_bootloader_up; do sleep 0.5; done
         sleep 1
-        port=$(ls /dev/tty.usbmodem* | head -1)
+        port=$(nrf5_bootloader_port)
+        [[ -n "$port" ]] || { echo "no serial port for the DFU bootloader" >&2; exit 1; }
         echo "Flashing $name through $port"
         nrfutil nrf5sdk-tools dfu usb-serial -pkg "$image" -p "$port"
         echo "Done: $name"
