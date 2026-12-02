@@ -1,0 +1,7 @@
+/*
+ * Copyright (c) 2026 The ZMK Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+/* The halves are XIAO nRF52840s: report their charging to the dongle. */
+#include "xiao_charger.dtsi"

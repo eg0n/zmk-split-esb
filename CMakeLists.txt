@@ -17,6 +17,7 @@ if(CONFIG_ZMK_SPLIT_ESB)
     zephyr_library_sources_ifdef(CONFIG_ZMK_SPLIT_ESB_HOSTED_PRX
       src/transport/central.c
       src/events/peripheral_link_changed.c
+      src/events/peripheral_charging_changed.c
     )
     zephyr_library_sources_ifdef(CONFIG_ZMK_SPLIT_ESB_PTX src/transport/peripheral.c)
   endif()

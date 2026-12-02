@@ -20,6 +20,7 @@
 #include <zmk/split/transport/central.h>
 #include <zmk/split/transport/types.h>
 
+#include <zmk_split_esb/events/peripheral_charging_changed.h>
 #include <zmk_split_esb/events/peripheral_link_changed.h>
 #include <zmk_split_esb/prx.h>
 #include <zmk_split_esb/stats.h>
@@ -62,6 +63,8 @@ static struct peripheral {
     uint8_t staged_seq;  /* 0: nothing staged */
     uint8_t staged_type; /* the staged command's type */
     uint8_t session;     /* 0: never heard */
+    bool charging;
+    bool charging_known; /* it has reported at least once */
     struct k_msgq cmd_q;
     char cmd_buf[CONFIG_ZMK_SPLIT_ESB_CMD_QUEUE_SIZE * sizeof(struct cmd_item)];
     ATOMIC_DEFINE(pressed, MAX_POSITIONS);
@@ -85,6 +88,19 @@ ZMK_SPLIT_TRANSPORT_CENTRAL_REGISTER(esb_central, &api, CONFIG_ZMK_SPLIT_ESB_PRI
 static void raise_link_changed(uint8_t source, bool connected) {
     raise_zmk_split_esb_peripheral_link_changed(
         (struct zmk_split_esb_peripheral_link_changed){.source = source, .connected = connected});
+}
+
+/* The first report is raised even when it is "not charging": it tells listeners this peripheral
+ * reports at all. */
+static void set_charging(uint8_t source, bool charging) {
+    struct peripheral *p = &peripherals[source];
+    if (p->charging_known && p->charging == charging) {
+        return;
+    }
+    p->charging_known = true;
+    p->charging = charging;
+    raise_zmk_split_esb_peripheral_charging_changed(
+        (struct zmk_split_esb_peripheral_charging_changed){.source = source, .charging = charging});
 }
 
 static void notify_status(void) {
@@ -230,6 +246,10 @@ static void process(const struct rx_item *item) {
         memcpy(&ev.data, &item->data[off], size);
         off += size;
 
+        if ((int)ev.type == ESB_FRAME_EVENT_CHARGING) {
+            set_charging(source, item->data[off - 1] & ESB_FRAME_CHARGING_FLAG);
+            continue;
+        }
         deliver(source, ev);
     }
 }
@@ -269,6 +289,9 @@ static void link_check_work_cb(struct k_work *work) {
             drop_queued_behaviors(i);
             k_mutex_unlock(&cmd_lock);
             release_keys(i);
+            if (p->charging_known) {
+                set_charging(i, false);
+            }
             raise_link_changed(i, false);
             notify_status();
         }

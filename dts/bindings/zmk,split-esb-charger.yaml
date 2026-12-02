@@ -1,0 +1,17 @@
+# Copyright (c) 2026 The ZMK Contributors
+# SPDX-License-Identifier: MIT
+
+description: |
+  A battery charger's status line on an ESB split peripheral. The peripheral
+  reads it and reports to the central whether it is charging; the central
+  raises zmk_split_esb_peripheral_charging_changed.
+
+compatible: "zmk,split-esb-charger"
+
+properties:
+  chg-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      Active while the battery is charging. An open-drain status line (such
+      as a BQ25101's CHG) needs a pull-up flag.

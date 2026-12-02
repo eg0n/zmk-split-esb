@@ -166,6 +166,11 @@ for BLE split keep working. On the central it raises
 `zmk_split_esb_peripheral_link_changed` per peripheral, for widgets that track
 BLE connections themselves (the Prospector does).
 
+A peripheral whose devicetree has a `zmk,split-esb-charger` node (its
+`chg-gpios` active while charging) reports whether it is charging, and the
+central raises `zmk_split_esb_peripheral_charging_changed`. The Totem's XIAO
+halves get one from `conf/totem_<half>.overlay`.
+
 ## License
 
 MIT

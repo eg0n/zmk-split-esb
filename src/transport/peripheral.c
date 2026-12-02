@@ -14,6 +14,7 @@
 #include <zephyr/init.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/entropy.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/logging/log.h>
 #include <hal/nrf_rng.h>
 
@@ -101,6 +102,50 @@ static void queue_battery_level(void) {
 #endif
 }
 
+/* The charger's status line, if the board names one: read on every keepalive, reported when it
+ * changes and alongside the battery level, so a central that restarted learns it again. */
+#define CHARGER_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(zmk_split_esb_charger)
+
+#if DT_NODE_EXISTS(CHARGER_NODE)
+static const struct gpio_dt_spec charger = GPIO_DT_SPEC_GET(CHARGER_NODE, chg_gpios);
+static int charging = -1; /* -1 until read */
+
+static void queue_charging(void) {
+    if (charging < 0) {
+        return;
+    }
+    struct queued_event item = {
+        .ev.type = (enum zmk_split_transport_peripheral_event_type)ESB_FRAME_EVENT_CHARGING,
+        .queued_cycles = k_cycle_get_32(),
+    };
+    /* Framed as the union's first byte, as ZMK's events are. */
+    ((uint8_t *)&item.ev.data)[0] = charging ? ESB_FRAME_CHARGING_FLAG : 0;
+    k_msgq_put(&event_q, &item, K_NO_WAIT);
+}
+
+static void read_charging(void) {
+    int now = gpio_pin_get_dt(&charger);
+    if (now >= 0 && now != charging) {
+        charging = now;
+        LOG_DBG("Charging: %s", now ? "yes" : "no");
+        queue_charging();
+    }
+}
+
+static int charger_init(void) {
+    if (!gpio_is_ready_dt(&charger) || gpio_pin_configure_dt(&charger, GPIO_INPUT) != 0) {
+        LOG_ERR("Charger status line not ready");
+        return -ENODEV;
+    }
+    return 0;
+}
+
+SYS_INIT(charger_init, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
+#else
+static void queue_charging(void) {}
+static void read_charging(void) {}
+#endif
+
 static void set_connected(bool now_connected) {
     if (connected == now_connected) {
         return;
@@ -108,6 +153,7 @@ static void set_connected(bool now_connected) {
 
     if (now_connected) {
         queue_battery_level();
+        queue_charging();
     }
 
     connected = now_connected;
@@ -151,6 +197,12 @@ static void send_work_cb(struct k_work *work) {
         if (len + 1 + size > sizeof(pkt)) {
             break;
         }
+        /* A charging report travels alone: a central that predates it stops reading a packet
+         * at it, and would drop any events behind it. */
+        bool alone = (int)item.ev.type == ESB_FRAME_EVENT_CHARGING;
+        if (alone && len > ESB_FRAME_PERIPHERAL_HEADER) {
+            break;
+        }
 
         if (item.ev.type == ZMK_SPLIT_TRANSPORT_PERIPHERAL_EVENT_TYPE_KEY_POSITION_EVENT &&
             !key_cycles) {
@@ -160,6 +212,9 @@ static void send_work_cb(struct k_work *work) {
         memcpy(&pkt[len], &item.ev.data, size);
         len += size;
         k_msgq_get(&event_q, &item, K_NO_WAIT);
+        if (alone) {
+            break;
+        }
     }
 
     if (len == ESB_FRAME_PERIPHERAL_HEADER && !atomic_clear(&keepalive_pending)) {
@@ -217,6 +272,7 @@ static void done_work_cb(struct k_work *work) {
          * the link timeout, losing the battery level it had from us. */
         if (first_failure_ms && now - first_failure_ms >= CONFIG_ZMK_SPLIT_ESB_RESYNC_OUTAGE_MS) {
             queue_battery_level();
+            queue_charging();
         }
         first_failure_ms = 0;
 
@@ -265,8 +321,10 @@ static void ptx_done(bool acked, const uint8_t *ack, uint8_t ack_len) {
 static void keepalive_work_cb(struct k_work *work) {
     static uint32_t count;
 
+    read_charging();
     if (++count % CONFIG_ZMK_SPLIT_ESB_BATTERY_RESEND_KEEPALIVES == 0) {
         queue_battery_level();
+        queue_charging();
     }
 
     atomic_set(&keepalive_pending, 1);

@@ -20,8 +20,17 @@
 #define ESB_FRAME_PERIPHERAL_HEADER 3
 #define ESB_FRAME_COMMAND_HEADER 1
 
+/* This transport's own event, past ZMK's types: [flags], bit 0 charging. The central handles it
+ * and doesn't pass it to ZMK. */
+#define ESB_FRAME_EVENT_CHARGING 0x80
+#define ESB_FRAME_CHARGING_FLAG 0x01
+
 static inline ssize_t esb_frame_event_data_size(enum zmk_split_transport_peripheral_event_type type) {
     const struct zmk_split_transport_peripheral_event *ev = NULL;
+
+    if ((int)type == ESB_FRAME_EVENT_CHARGING) {
+        return 1;
+    }
 
     switch (type) {
     case ZMK_SPLIT_TRANSPORT_PERIPHERAL_EVENT_TYPE_KEY_POSITION_EVENT:

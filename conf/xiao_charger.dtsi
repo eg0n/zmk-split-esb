@@ -1,0 +1,15 @@
+/*
+ * Copyright (c) 2026 The ZMK Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/* The XIAO nRF52840's BQ25101 charger: its CHG line (also the red charge LED) is on P0.17, open
+ * drain and low while charging. The pull-up keeps the input from floating, which draws ~400 uA. */
+/ {
+    xiao_charger: xiao_charger {
+        compatible = "zmk,split-esb-charger";
+        chg-gpios = <&gpio0 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+    };
+};
